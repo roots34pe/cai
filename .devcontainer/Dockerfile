@@ -15,6 +15,9 @@ RUN apt-get update && export DEBIAN_FRONTEND=noninteractive \
         net-tools python3 python3-pip python3-venv \
         curl gnupg nmap iputils-ping ssh git \
         graphviz pkg-config libhdf5-dev \
+        libjpeg-dev zlib1g-dev libfreetype6-dev liblcms2-dev \
+        libopenjp2-7-dev libtiff-dev libwebp-dev libharfbuzz-dev \
+        libfribidi-dev libxcb1-dev \
         build-essential python3-dev \
         asciinema dnsutils \
         apt-transport-https ca-certificates \
@@ -61,13 +64,11 @@ RUN mkdir -p /root/.pip && touch /root/.pip/pip.conf
 RUN echo "[global]" > /root/.pip/pip.conf && \
     echo "break-system-packages = true" >> /root/.pip/pip.conf
 
-RUN pip3 install --upgrade setuptools
-RUN pip3 install pandas  \
-                 opentelemetry-sdk opentelemetry-exporter-otlp \
-                 mem0ai PyPDF2 sentence_transformers tf-keras \
-                 pytest-repeat parameterized pytest-rerunfailures \
-                 pytest-clarity tiktoken blobfile pytest-timeout \
-                 invoke fabric
+# Install the complete, centrally maintained Kali Python tool set.
+COPY .devcontainer/requirements.txt /tmp/cai-devcontainer-requirements.txt
+RUN python3 -m pip install --no-cache-dir --upgrade pip setuptools wheel && \
+    python3 -m pip install --no-cache-dir -r /tmp/cai-devcontainer-requirements.txt && \
+    rm -f /tmp/cai-devcontainer-requirements.txt
 
 # Install rust compiler - dependency of outlines-core
 RUN apt-get update && \

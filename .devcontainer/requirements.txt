@@ -1,6 +1,24 @@
+# Python tooling installed in the Kali development image.
+# Core CAI runtime dependencies are managed separately by pyproject.toml.
 pymetasploit3
-networkx==2.5
-requests
-wasabi
-xmltodict
-pydot==1.4.2
+networkx>=3.7,<4
+requests>=2.34.2,<3
+wasabi>=1.1.3,<2
+xmltodict>=0.14.2,<1
+pydot>=3.0.4,<5
+pandas>=2.3.3,<3
+opentelemetry-sdk>=1.46.2,<2
+opentelemetry-exporter-otlp>=1.46.2,<2
+mem0ai
+pypdf>=7.4.2,<8
+sentence-transformers
+tf-keras
+pytest-repeat
+parameterized
+pytest-rerunfailures
+pytest-clarity
+tiktoken>=0.14.0,<1
+blobfile
+pytest-timeout
+invoke>=3.0.3,<4
+fabric

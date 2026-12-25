@@ -1,0 +1,236 @@
+name: Dependency refresh and security audit
+
+on:
+  push:
+    branches:
+      - security-baseline-audit
+    paths:
+      - "pyproject.toml"
+      - "uv.lock"
+      - ".devcontainer/requirements.txt"
+      - ".devcontainer/Dockerfile"
+      - "deploy/kali/Dockerfile"
+      - ".github/workflows/dependency-refresh.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: dependency-refresh-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  refresh-audit-test:
+    # The workflow itself commits uv.lock; do not start a duplicate run for that bot push.
+    if: github.actor != 'github-actions[bot]'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      OPENAI_API_KEY: fake-for-tests
+      CAI_TUI: "false"
+      CAI_TUI_MODE: "false"
+      CAI_GUARDRAILS: "true"
+      CAI_SENSITIVE_GUARD: "true"
+    steps:
+      - name: Check out branch
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.ref_name }}
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Set up uv
+        uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+      - name: Install native libraries required to build pinned Pillow from source
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential pkg-config libjpeg-dev zlib1g-dev \
+            libfreetype6-dev liblcms2-dev libopenjp2-7-dev libtiff-dev \
+            libwebp-dev libharfbuzz-dev libfribidi-dev libxcb1-dev
+      - name: Upgrade all locked dependencies
+        run: uv lock --upgrade
+      - name: Install all extras and dependency groups
+        run: uv sync --locked --all-extras --all-groups
+      - name: Check installed dependency consistency
+        run: uv pip check --python .venv/bin/python
+      - name: Verify patched meteorjson shim and upstream security regressions
+        run: |
+          uv run python - <<'PY'
+          import gc
+          import subprocess
+          import sys
+          import weakref
+          from dataclasses import make_dataclass
+          from importlib.metadata import PackageNotFoundError, version
+
+          import meteorjson
+          import orjson
+
+          assert orjson.dumps({"shim": True}) == b'{"shim":true}'
+          assert orjson.loads(b'{"shim":true}') == {"shim": True}
+          assert version("meteorjson").startswith("3.13.0")
+
+          try:
+              version("orjson")
+          except PackageNotFoundError:
+              pass
+          else:
+              raise AssertionError("The vulnerable upstream orjson distribution is installed")
+
+          def serialize_transient_dataclass():
+              cls = make_dataclass(
+                  "RequestRecord",
+                  [("n", int)],
+                  namespace={"metadata": bytearray(16_384)},
+              )
+              ref = weakref.ref(cls)
+              meteorjson.dumps(cls(7))
+              return ref
+
+          refs = [serialize_transient_dataclass() for _ in range(120)]
+          gc.collect()
+          gc.collect()
+          assert all(ref() is None for ref in refs), "dataclass namespace leak regression"
+
+          timezone_probe = """
+          from datetime import datetime, timedelta, tzinfo
+          import meteorjson
+          class Zone(tzinfo):
+              def utcoffset(self, value):
+                  raise ValueError("timezone callback failed")
+          try:
+              meteorjson.dumps(datetime(2024, 1, 1, tzinfo=Zone()))
+          except meteorjson.JSONEncodeError:
+              pass
+          else:
+              raise AssertionError("timezone callback failure was not propagated")
+          """
+          result = subprocess.run(
+              [sys.executable, "-c", timezone_probe],
+              text=True,
+              capture_output=True,
+              check=False,
+          )
+          assert result.returncode == 0, result.stdout + result.stderr
+
+          numpy_probe = """
+          import io
+          import meteorjson
+          import numpy
+
+          names = ("x", "y")
+          descr = ("M8[D]", {name: ("u8", 0) for name in names})
+          file = io.BytesIO()
+          numpy.lib.format.write_array_header_1_0(
+              file, {"descr": descr, "fortran_order": False, "shape": (1,)}
+          )
+          file.write(bytes(8))
+          file.seek(0)
+          array = numpy.load(file, allow_pickle=False)
+          try:
+              meteorjson.dumps(array, option=meteorjson.OPT_SERIALIZE_NUMPY)
+          except TypeError:
+              pass
+          else:
+              raise AssertionError("overlapping NumPy datetime dtype was accepted")
+          """
+          result = subprocess.run(
+              [sys.executable, "-c", numpy_probe],
+              text=True,
+              capture_output=True,
+              check=False,
+          )
+          assert result.returncode == 0, result.stdout + result.stderr
+
+          pillow_probe = """
+          from PIL import Image, ImageMath
+          minimum = Image.new("I", (1, 1), -(2**31))
+          minus_one = Image.new("I", (1, 1), -1)
+          quotient = ImageMath.lambda_eval(
+              lambda args: args["M"] / args["N"], M=minimum, N=minus_one
+          )
+          remainder = ImageMath.lambda_eval(
+              lambda args: args["M"] % args["N"], M=minimum, N=minus_one
+          )
+          assert quotient.getpixel((0, 0)) == -(2**31)
+          assert remainder.getpixel((0, 0)) == 0
+          """
+          result = subprocess.run(
+              [sys.executable, "-c", pillow_probe],
+              text=True,
+              capture_output=True,
+              check=False,
+          )
+          assert result.returncode == 0, result.stdout + result.stderr
+          print("meteorjson and Pillow advisory regression probes passed")
+          PY
+      - name: Export the fully resolved dependency set
+        run: |
+          uv export --locked --all-extras --all-groups --no-emit-project --no-emit-package meteorjson --no-emit-package meteorjson-orjson --no-emit-package pillow --format requirements-txt --output-file audit-requirements.txt
+      - name: Run security and reliability regressions
+        run: |
+          uv run pytest -q \
+            tests/tools/test_filesystem_tool_safety.py \
+            tests/tools/test_catastrophic_rm_guard.py \
+            tests/tools/test_nmap_scope.py \
+            tests/agents/test_security_guardrails_default.py \
+            tests/core/test_litellm_adapter.py \
+            tests/util/test_terminal_sanitize_message_list.py \
+            tests/tools/test_generic_linux_command_guardrails.py \
+            tests/tools/test_sensitive_guard_false_positives.py
+      - name: Run prompt and agent smoke tests
+        run: |
+          uv run pytest -q --timeout=300 \
+            tests/util/test_cyber_prompt_layering.py \
+            tests/prompts/test_prompt_bundles_load.py
+          uv run pytest -q --timeout=600 tests/agents/test_selection_agent_smoke.py
+      - name: Build source and wheel distributions
+        run: uv build
+      - name: Audit remaining installed PyPI dependencies
+        id: audit
+        continue-on-error: true
+        run: |
+          # Source-pinned packages have already been built, probed and tested above.
+          # Remove only the editable checkout and those Git source builds so pip-audit
+          # can scan the installed PyPI environment without re-resolving dependencies.
+          uv pip uninstall --python .venv/bin/python cai-framework meteorjson meteorjson-orjson pillow
+          uv run --no-sync pip-audit --local --strict --format json --output pip-audit.json
+      - name: Show dependency audit report
+        if: always()
+        run: |
+          if [ -f pip-audit.json ]; then
+            python -m json.tool pip-audit.json
+          else
+            echo "pip-audit did not produce a report"
+          fi
+      - name: Upload dependency audit evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: dependency-audit-evidence
+          path: |
+            pip-audit.json
+            audit-requirements.txt
+            uv.lock
+          if-no-files-found: warn
+      - name: Commit refreshed lockfile
+        run: |
+          if git diff --quiet -- uv.lock; then
+            echo "uv.lock is already current; no dependency commit is needed."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add uv.lock
+          git commit -m "chore(deps): refresh and audit locked dependencies"
+          git push origin "HEAD:${GITHUB_REF_NAME}"
+      - name: Enforce a clean dependency audit
+        if: steps.audit.outcome == 'failure'
+        run: |
+          echo "::error::pip-audit reported unresolved dependency vulnerabilities; inspect the uploaded dependency-audit-evidence artifact."
+          exit 1

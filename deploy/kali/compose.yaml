@@ -1,0 +1,27 @@
+services:
+  kali:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: cai-kali-sandbox:local
+    container_name: cai-kali-sandbox
+    init: true
+    restart: unless-stopped
+    read_only: true
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    pids_limit: 256
+    mem_limit: 4g
+    cpus: 2.0
+    tmpfs:
+      - /tmp:rw,nosuid,nodev,size=256m,mode=1777
+      - /var/tmp:rw,nosuid,nodev,size=64m,mode=1777
+      - /run:rw,nosuid,nodev,size=32m,mode=755
+      - /home/cai:rw,nosuid,nodev,size=128m,mode=700,uid=10001,gid=10001
+    volumes:
+      - ./workspace:/workspace:rw
+    # No published ports, privileged mode, host PID/network mode, or Docker socket.
+    # Apply network egress restrictions separately using a dedicated lab network
+    # and host firewall / network ACL rules.

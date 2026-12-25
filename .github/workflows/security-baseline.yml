@@ -1,0 +1,49 @@
+name: Security baseline regression tests
+
+on:
+  push:
+    branches:
+      - security-baseline-audit
+  pull_request:
+    branches:
+      - archive
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  security-regressions:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      OPENAI_API_KEY: fake-for-tests
+      CAI_TUI: "false"
+      CAI_TUI_MODE: "false"
+      CAI_GUARDRAILS: "true"
+      CAI_SENSITIVE_GUARD: "true"
+      UV_FROZEN: "1"
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Set up uv
+        uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+      - name: Install locked development dependencies
+        run: uv sync --group dev --frozen
+      - name: Run security and reliability regression tests
+        run: |
+          uv run pytest -q \
+            tests/tools/test_filesystem_tool_safety.py \
+            tests/tools/test_catastrophic_rm_guard.py \
+            tests/tools/test_nmap_scope.py \
+            tests/agents/test_security_guardrails_default.py \
+            tests/core/test_litellm_adapter.py \
+            tests/util/test_terminal_sanitize_message_list.py \
+            tests/tools/test_generic_linux_command_guardrails.py \
+            tests/tools/test_sensitive_guard_false_positives.py
