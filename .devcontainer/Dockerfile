@@ -64,13 +64,11 @@ RUN mkdir -p /root/.pip && touch /root/.pip/pip.conf
 RUN echo "[global]" > /root/.pip/pip.conf && \
     echo "break-system-packages = true" >> /root/.pip/pip.conf
 
-RUN pip3 install --upgrade setuptools
-RUN pip3 install pandas  \
-                 opentelemetry-sdk opentelemetry-exporter-otlp \
-                 mem0ai 'pypdf>=7.4.2,<8' sentence_transformers tf-keras \
-                 pytest-repeat parameterized pytest-rerunfailures \
-                 pytest-clarity tiktoken blobfile pytest-timeout \
-                 invoke fabric
+# Install the complete, centrally maintained Kali Python tool set.
+COPY .devcontainer/requirements.txt /tmp/cai-devcontainer-requirements.txt
+RUN python3 -m pip install --no-cache-dir --upgrade pip setuptools wheel && \
+    python3 -m pip install --no-cache-dir -r /tmp/cai-devcontainer-requirements.txt && \
+    rm -f /tmp/cai-devcontainer-requirements.txt
 
 # Install rust compiler - dependency of outlines-core
 RUN apt-get update && \

@@ -2,6 +2,7 @@ FROM kalilinux/kali-rolling
 
 ENV DEBIAN_FRONTEND=noninteractive
 RUN apt-get update \
+    && apt-get upgrade -y \
     && apt-get install -y --no-install-recommends \
        ca-certificates curl dnsutils git iproute2 iputils-ping jq \
        netcat-openbsd nmap procps python3 \

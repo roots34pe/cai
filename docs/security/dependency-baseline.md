@@ -88,16 +88,13 @@ The `Dependency refresh and security audit` workflow:
 6. Commits the refreshed `uv.lock` when resolution, tests, and build succeed.
 
 The `pip-audit` tool is part of the locked development dependency group.
-CI first runs `uv sync --locked --all-extras --all-groups`, then executes
-the source-pinned package regression probes, application tests, prompt/agent
-smoke tests and build. After those checks, it uninstalls only the editable
-`cai-framework` checkout and the Git-sourced `pillow`, `meteorjson`, and
-`meteorjson-orjson` distributions before using `pip-audit --local` via
-`uv run --no-sync`. The local audit therefore scans all remaining installed
-PyPI packages from the synced environment without pip re-resolving any
-transitive dependencies. The excluded source packages are not treated as
-unexamined: they are pinned to exact upstream commits and have targeted
-advisory regression probes earlier in the same job. The audit report is uploaded even when known upstream issues remain. The
+CI first runs `uv sync --locked --all-extras --all-groups`, then exports
+all resolved third-party PyPI packages as exact `name==version` requirements.
+It strips hash continuation lines and excludes the three source-pinned
+packages, then runs `pip-audit --no-deps` against that exact package list.
+This avoids re-resolving package versions and avoids treating the editable
+CAI checkout or source-pinned Pillow and meteorjson builds as PyPI packages.
+Those source pins remain covered by targeted advisory regression probes. The audit report is uploaded even when known upstream issues remain. The
 workflow then fails its final security gate if `pip-audit` reports any
 vulnerability. This preserves the tested lockfile and audit evidence without
 representing an unresolved finding as a clean audit. Note that advisory
@@ -129,6 +126,7 @@ them outside an isolated lab.
 - aiohttp parser request smuggling: https://github.com/advisories/GHSA-pqxq-w44r-73xw
 - Pillow CVE-2026-137940 advisory: https://github.com/advisories/GHSA-rr9w-vmjp-9cg9
 - Pillow upstream fix commit: https://github.com/python-pillow/Pillow/commit/f1d7ae17507a9131ee5f7599dd045a6ef4d40e08
+- Current Pillow source pin: https://github.com/python-pillow/Pillow/commit/40b3f6af4269472d6b18b181d7c5d6b9848951ed
 - urllib3 chunk-size resource exhaustion: https://github.com/advisories/GHSA-vxq7-64xx-v4gw
 - python-multipart parameter smuggling: https://github.com/advisories/GHSA-6jv3-5f52-599m
 - pypdf CVE-2026-150312: https://github.com/advisories/GHSA-vxwm-8m4v-3m2w
