@@ -64,7 +64,7 @@ RUN echo "[global]" > /root/.pip/pip.conf && \
 RUN pip3 install --upgrade setuptools
 RUN pip3 install pandas  \
                  opentelemetry-sdk opentelemetry-exporter-otlp \
-                 mem0ai pypdf>=6.21.4,<7 sentence_transformers tf-keras \
+                 mem0ai 'pypdf>=7.4.2,<8' sentence_transformers tf-keras \
                  pytest-repeat parameterized pytest-rerunfailures \
                  pytest-clarity tiktoken blobfile pytest-timeout \
                  invoke fabric

@@ -21,6 +21,8 @@ concurrency:
 
 jobs:
   refresh-audit-test:
+    # The workflow itself commits uv.lock; do not start a duplicate run for that bot push.
+    if: github.actor != 'github-actions[bot]'
     runs-on: ubuntu-latest
     timeout-minutes: 60
     env:
@@ -48,10 +50,32 @@ jobs:
         run: uv sync --locked --all-extras --all-groups
       - name: Check installed dependency consistency
         run: uv pip check --python .venv/bin/python
+      - name: Verify the patched orjson compatibility shim
+        run: |
+          uv run python - <<'PY'
+          from importlib.metadata import PackageNotFoundError, version
+
+          import meteorjson
+          import orjson
+
+          assert version("meteorjson") >= "3.13.0"
+          assert orjson.dumps({"shim": True}) == b'{"shim":true}'
+          assert orjson.loads(b'{"shim":true}') == {"shim": True}
+
+          try:
+              version("orjson")
+          except PackageNotFoundError:
+              pass
+          else:
+              raise AssertionError("The vulnerable upstream orjson distribution is installed")
+          print("meteorjson compatibility import works; upstream orjson is absent")
+          PY
       - name: Export the fully resolved dependency set
         run: |
           uv export --locked --all-extras --all-groups --no-emit-project --format requirements-txt --output-file audit-requirements.txt
       - name: Audit locked dependencies
+        id: audit
+        continue-on-error: true
         run: |
           uv run --with pip-audit pip-audit --strict --requirement audit-requirements.txt --format json --output pip-audit.json
       - name: Run security and reliability regressions
@@ -81,12 +105,16 @@ jobs:
           else
             echo "pip-audit did not produce a report"
           fi
-      - name: Upload audit report
-        if: always() && hashFiles('pip-audit.json') != ''
+      - name: Upload dependency audit evidence
+        if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: pip-audit-report
-          path: pip-audit.json
+          name: dependency-audit-evidence
+          path: |
+            pip-audit.json
+            audit-requirements.txt
+            uv.lock
+          if-no-files-found: warn
       - name: Commit refreshed lockfile
         run: |
           if git diff --quiet -- uv.lock; then
@@ -98,3 +126,8 @@ jobs:
           git add uv.lock
           git commit -m "chore(deps): refresh and audit locked dependencies"
           git push origin "HEAD:${GITHUB_REF_NAME}"
+      - name: Enforce a clean dependency audit
+        if: steps.audit.outcome == 'failure'
+        run: |
+          echo "::error::pip-audit reported unresolved dependency vulnerabilities; inspect the uploaded dependency-audit-evidence artifact."
+          exit 1
