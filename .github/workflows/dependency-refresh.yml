@@ -173,21 +173,35 @@ jobs:
           uv export --locked --all-extras --all-groups --no-emit-project --no-emit-package meteorjson --no-emit-package meteorjson-orjson --no-emit-package pillow --format requirements-txt --output-file audit-requirements.txt
       - name: Prepare exact-version audit input
         run: |
-          # uv.lock has already been hash-verified by uv sync. Remove hashes and
-          # continuation markers here so pip-audit can audit exact versions without
-          # triggering pip's dependency-resolution/hash mode.
+          # uv.lock has already been verified by uv sync --locked. Remove hash continuation
+          # lines and source-pinned projects from the PyPI-only audit; those sources are
+          # tested below and pinned by exact commit in uv.lock.
           python - <<'PY'
           from pathlib import Path
           import re
 
           path = Path("audit-requirements.txt")
           kept = []
+          removed = set()
+          source_packages = {"pillow", "meteorjson", "meteorjson-orjson"}
+
           for raw in path.read_text(encoding="utf-8").splitlines():
               if raw.lstrip().startswith("--hash="):
                   continue
               line = raw.rstrip()
               if line and not line.lstrip().startswith("#") and line.endswith("\\"):
                   line = line[:-1].rstrip()
+              if not line or line.startswith("#"):
+                  kept.append(line)
+                  continue
+              match = re.match(r"^([A-Za-z0-9_.-]+)(?:\[[^]]+\])?==", line)
+              if not match:
+                  kept.append(line)
+                  continue
+              package = match.group(1).lower().replace("_", "-").replace(".", "-")
+              if package in source_packages:
+                  removed.add(package)
+                  continue
               kept.append(line)
 
           entries = [
@@ -200,8 +214,13 @@ jobs:
               raise SystemExit(f"Non-exact requirement(s) in audit input: {invalid[:10]}")
           if not entries:
               raise SystemExit("Audit requirements file is empty")
+          if "pillow" not in removed:
+              raise SystemExit("Source-pinned Pillow requirement was not found in PyPI audit export")
           path.write_text("\n".join(kept) + "\n", encoding="utf-8")
-          print(f"Prepared {len(entries)} exact pinned third-party package versions")
+          print(
+              f"Prepared {len(entries)} exact PyPI package versions; "
+              f"excluded source-pinned packages: {', '.join(sorted(removed))}"
+          )
           PY
       - name: Audit locked dependencies
         id: audit
