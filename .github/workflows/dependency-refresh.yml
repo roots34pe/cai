@@ -142,13 +142,16 @@ jobs:
           PY
       - name: Export the fully resolved dependency set
         run: |
-          uv export --locked --all-extras --all-groups --no-emit-project --format requirements-txt --output-file audit-requirements.txt
+          uv export --locked --all-extras --all-groups --no-emit-project --no-emit-package meteorjson --no-emit-package meteorjson-orjson --format requirements-txt --output-file audit-requirements.txt
       - name: Audit locked dependencies
         id: audit
         continue-on-error: true
         run: |
-          # pip-audit is in the locked dev group; audit the same fully synced environment.
-          uv run --no-sync pip-audit --skip-editable --strict --format json --output pip-audit.json
+          # Audit every resolved PyPI package from the lock export. The local CAI project and
+          # the two pinned Git-sourced meteorjson distributions are excluded from this
+          # PyPI requirements scan; meteorjson is covered by pinned-source advisory review
+          # and the dedicated regression probes above.
+          uv run --no-sync pip-audit --strict --requirement audit-requirements.txt --format json --output pip-audit.json
       - name: Run security and reliability regressions
         run: |
           uv run pytest -q \

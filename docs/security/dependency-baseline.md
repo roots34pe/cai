@@ -69,15 +69,19 @@ The `Dependency refresh and security audit` workflow:
 3. Checks dependency consistency, the `meteorjson` import shim, and the
    targeted regression cases corresponding to meteorjson's published
    advisories.
-4. Exports the complete resolved package set and runs the locked `pip-audit`
-   tool inside the same fully installed project environment (excluding only
-   the editable CAI project itself from the PyPI audit).
+4. Exports all resolved third-party PyPI dependencies and audits that pinned
+   requirements set with `pip-audit`. The local CAI package and the two
+   Git-sourced `meteorjson` distributions are excluded from the PyPI scan;
+   the source pin is reviewed against upstream advisories and checked with
+   dedicated regression probes.
 5. Runs security regressions, prompt/agent smoke tests, and a source/wheel build.
 6. Commits the refreshed `uv.lock` when resolution, tests, and build succeed.
 
-The `pip-audit` tool is part of the development dependency group so CI scans
-all installed project dependencies rather than a temporary tool-only
-environment. The audit report is uploaded even when known upstream issues remain. The
+The `pip-audit` tool is part of the development dependency group. The audit
+requirements file is generated from the exact lockfile, retaining selected
+extras and development groups, and excluding only the local project and
+Git-sourced `meteorjson` shim packages that pip cannot install with hash
+verification. The audit report is uploaded even when known upstream issues remain. The
 workflow then fails its final security gate if `pip-audit` reports any
 vulnerability. This preserves the tested lockfile and audit evidence without
 representing an unresolved finding as a clean audit. Note that advisory
