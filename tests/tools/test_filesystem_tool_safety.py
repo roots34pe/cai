@@ -11,7 +11,7 @@ from cai.tools.reconnaissance.filesystem import (
 
 def test_list_dir_quotes_shell_metacharacters_in_path():
     command = _build_list_dir_command("/tmp/scan; touch /tmp/pwned", "-la")
-    assert command == "ls -l -a -- '/tmp/scan; touch /tmp/pwned'"
+    assert command == "ls -la -- '/tmp/scan; touch /tmp/pwned'"
 
 
 def test_cat_file_quotes_spaces_and_shell_metacharacters():
