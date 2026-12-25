@@ -171,6 +171,43 @@ jobs:
       - name: Export the fully resolved dependency set
         run: |
           uv export --locked --all-extras --all-groups --no-emit-project --no-emit-package meteorjson --no-emit-package meteorjson-orjson --no-emit-package pillow --format requirements-txt --output-file audit-requirements.txt
+      - name: Remove source-pinned packages from PyPI audit input
+        run: |
+          python - <<'PY'
+          from pathlib import Path
+          import re
+
+          path = Path("audit-requirements.txt")
+          lines = path.read_text(encoding="utf-8").splitlines()
+          kept = []
+          skipping = False
+          removed = set()
+          names = {"pillow", "meteorjson", "meteorjson-orjson"}
+
+          for line in lines:
+              if line and not line[0].isspace() and not line.startswith("#"):
+                  match = re.match(
+                      r"^([A-Za-z0-9_.-]+)(?:\\[[^]]+\\])?\\s*(?:===|==|~=|!=|<=|>=|<|>|@|;)",
+                      line,
+                  )
+                  package = match.group(1).lower().replace("_", "-").replace(".", "-") if match else None
+                  skipping = package in names
+                  if skipping:
+                      removed.add(package)
+                      continue
+              if skipping:
+                  # Drop continuation hashes and source annotations belonging to
+                  # the preceding excluded package entry.
+                  if line[:1].isspace() or line.startswith("#"):
+                      continue
+                  skipping = False
+              kept.append(line)
+
+          path.write_text("\\n".join(kept) + "\\n", encoding="utf-8")
+          if "pillow" not in removed:
+              raise SystemExit("Expected transitive Pillow requirement was not found in audit export")
+          print(f"Excluded source-pinned packages from PyPI audit: {', '.join(sorted(removed))}")
+          PY
       - name: Audit locked dependencies
         id: audit
         continue-on-error: true
