@@ -48,9 +48,12 @@ jobs:
         run: uv sync --locked --all-extras --all-groups
       - name: Check installed dependency consistency
         run: uv pip check --python .venv/bin/python
-      - name: Audit all installed Python packages
+      - name: Export the fully resolved dependency set
         run: |
-          uv run --with pip-audit pip-audit --strict --format json --output pip-audit.json
+          uv export --locked --all-extras --all-groups --no-emit-project --format requirements-txt --output-file audit-requirements.txt
+      - name: Audit locked dependencies
+        run: |
+          uv run --with pip-audit pip-audit --strict --requirement audit-requirements.txt --format json --output pip-audit.json
       - name: Run security and reliability regressions
         run: |
           uv run pytest -q \
