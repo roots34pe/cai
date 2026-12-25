@@ -88,12 +88,16 @@ The `Dependency refresh and security audit` workflow:
 6. Commits the refreshed `uv.lock` when resolution, tests, and build succeed.
 
 The `pip-audit` tool is part of the locked development dependency group.
-CI first runs `uv sync --locked --all-extras --all-groups`, then uses
-`pip-audit --local --skip-editable` through `uv run --no-sync` to scan the
-same fully synced environment. This avoids creating a temporary tool-only
-environment or letting pip re-resolve transitive dependencies back to PyPI
-versions instead of the source-pinned Pillow and meteorjson builds. Only the
-editable CAI checkout itself is excluded from the local audit. The audit report is uploaded even when known upstream issues remain. The
+CI first runs `uv sync --locked --all-extras --all-groups`, then executes
+the source-pinned package regression probes, application tests, prompt/agent
+smoke tests and build. After those checks, it uninstalls only the editable
+`cai-framework` checkout and the Git-sourced `pillow`, `meteorjson`, and
+`meteorjson-orjson` distributions before using `pip-audit --local` via
+`uv run --no-sync`. The local audit therefore scans all remaining installed
+PyPI packages from the synced environment without pip re-resolving any
+transitive dependencies. The excluded source packages are not treated as
+unexamined: they are pinned to exact upstream commits and have targeted
+advisory regression probes earlier in the same job. The audit report is uploaded even when known upstream issues remain. The
 workflow then fails its final security gate if `pip-audit` reports any
 vulnerability. This preserves the tested lockfile and audit evidence without
 representing an unresolved finding as a clean audit. Note that advisory
