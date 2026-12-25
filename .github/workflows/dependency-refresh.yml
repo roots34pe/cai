@@ -44,6 +44,13 @@ jobs:
         uses: astral-sh/setup-uv@v5
         with:
           enable-cache: true
+      - name: Install native libraries required to build pinned Pillow from source
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential pkg-config libjpeg-dev zlib1g-dev \
+            libfreetype6-dev liblcms2-dev libopenjp2-7-dev libtiff-dev \
+            libwebp-dev libharfbuzz-dev libfribidi-dev libxcb1-dev
       - name: Upgrade all locked dependencies
         run: uv lock --upgrade
       - name: Install all extras and dependency groups

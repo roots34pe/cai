@@ -15,6 +15,9 @@ RUN apt-get update && export DEBIAN_FRONTEND=noninteractive \
         net-tools python3 python3-pip python3-venv \
         curl gnupg nmap iputils-ping ssh git \
         graphviz pkg-config libhdf5-dev \
+        libjpeg-dev zlib1g-dev libfreetype6-dev liblcms2-dev \
+        libopenjp2-7-dev libtiff-dev libwebp-dev libharfbuzz-dev \
+        libfribidi-dev libxcb1-dev \
         build-essential python3-dev \
         asciinema dnsutils \
         apt-transport-https ca-certificates \
