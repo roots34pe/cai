@@ -147,7 +147,7 @@ jobs:
         id: audit
         continue-on-error: true
         run: |
-          uv run --with pip-audit pip-audit --strict --requirement audit-requirements.txt --format json --output pip-audit.json
+          uv run --with pip-audit pip-audit --strict --format json --output pip-audit.json
       - name: Run security and reliability regressions
         run: |
           uv run pytest -q \
