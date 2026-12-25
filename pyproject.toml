@@ -25,7 +25,7 @@ dependencies = [
     # --- LLM routing (still needed for non-alias models + proxy) ---
     "litellm[proxy]>=1.83.7,!=1.107.0",
     # Temporary, API-compatible patched orjson replacement for transitive proxy imports.
-    "meteorjson[orjson]>=3.13.0,<4",
+    "meteorjson[orjson] @ git+https://github.com/trailofbits/meteorjson.git@db885fd17090558a88e497aa7cc4c8a5d404ca9a",
     # --- TUI ---
     "textual>=0.86.0",
     # --- Networking & Tools ---

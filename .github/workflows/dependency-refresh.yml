@@ -50,17 +50,22 @@ jobs:
         run: uv sync --locked --all-extras --all-groups
       - name: Check installed dependency consistency
         run: uv pip check --python .venv/bin/python
-      - name: Verify the patched orjson compatibility shim
+      - name: Verify patched meteorjson shim and upstream security regressions
         run: |
           uv run python - <<'PY'
+          import gc
+          import subprocess
+          import sys
+          import weakref
+          from dataclasses import make_dataclass
           from importlib.metadata import PackageNotFoundError, version
 
           import meteorjson
           import orjson
 
-          assert version("meteorjson") >= "3.13.0"
           assert orjson.dumps({"shim": True}) == b'{"shim":true}'
           assert orjson.loads(b'{"shim":true}') == {"shim": True}
+          assert version("meteorjson").startswith("3.13.0")
 
           try:
               version("orjson")
@@ -68,7 +73,72 @@ jobs:
               pass
           else:
               raise AssertionError("The vulnerable upstream orjson distribution is installed")
-          print("meteorjson compatibility import works; upstream orjson is absent")
+
+          def serialize_transient_dataclass():
+              cls = make_dataclass(
+                  "RequestRecord",
+                  [("n", int)],
+                  namespace={"metadata": bytearray(16_384)},
+              )
+              ref = weakref.ref(cls)
+              meteorjson.dumps(cls(7))
+              return ref
+
+          refs = [serialize_transient_dataclass() for _ in range(120)]
+          gc.collect()
+          gc.collect()
+          assert all(ref() is None for ref in refs), "dataclass namespace leak regression"
+
+          timezone_probe = """
+          from datetime import datetime, timedelta, tzinfo
+          import meteorjson
+          class Zone(tzinfo):
+              def utcoffset(self, value):
+                  raise ValueError("timezone callback failed")
+          try:
+              meteorjson.dumps(datetime(2024, 1, 1, tzinfo=Zone()))
+          except meteorjson.JSONEncodeError:
+              pass
+          else:
+              raise AssertionError("timezone callback failure was not propagated")
+          """
+          result = subprocess.run(
+              [sys.executable, "-c", timezone_probe],
+              text=True,
+              capture_output=True,
+              check=False,
+          )
+          assert result.returncode == 0, result.stdout + result.stderr
+
+          numpy_probe = """
+          import io
+          import meteorjson
+          import numpy
+
+          names = ("x", "y")
+          descr = ("M8[D]", {name: ("u8", 0) for name in names})
+          file = io.BytesIO()
+          numpy.lib.format.write_array_header_1_0(
+              file, {"descr": descr, "fortran_order": False, "shape": (1,)}
+          )
+          file.write(bytes(8))
+          file.seek(0)
+          array = numpy.load(file, allow_pickle=False)
+          try:
+              meteorjson.dumps(array, option=meteorjson.OPT_SERIALIZE_NUMPY)
+          except TypeError:
+              pass
+          else:
+              raise AssertionError("overlapping NumPy datetime dtype was accepted")
+          """
+          result = subprocess.run(
+              [sys.executable, "-c", numpy_probe],
+              text=True,
+              capture_output=True,
+              check=False,
+          )
+          assert result.returncode == 0, result.stdout + result.stderr
+          print("meteorjson shim and all three advisory regression probes passed")
           PY
       - name: Export the fully resolved dependency set
         run: |

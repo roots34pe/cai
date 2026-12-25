@@ -1,40 +1,49 @@
 # Dependency security baseline
 
 This branch refreshes the primary CAI application dependency set and raises
-security floors for known advisories. The resolved package versions for the
-primary project are recorded in `uv.lock`.
+security floors for known advisories. The exact resolved package versions and
+source revisions are recorded in `uv.lock`.
 
 ## Security floors and substitutions
 
 | Package | Required range / policy | Reason |
 |---|---|---|
 | `litellm[proxy]` | `>=1.83.7,!=1.107.0` | Avoids reported malicious releases and includes the fixed proxy prompt-template-injection line. |
-| `meteorjson[orjson]` | `>=3.13.0,<4` | Temporary API-compatible replacement and compatibility shim for transitive `orjson` imports. |
+| `meteorjson[orjson]` | Git commit `db885fd17090558a88e497aa7cc4c8a5d404ca9a` | Replaces transitive `orjson` imports using the Trail of Bits compatibility shim; the source revision includes fixes for the three advisories affecting the initial PyPI 3.13.0 release. |
 | `aiohttp` | `>=3.14.4,<4` | Security floor for the 2026 parser, timeout, multipart and resource-exhaustion advisories. |
 | `cryptography` | `>=50.0.2,<51` | Removes the old project ceiling at 43.x and aligns to the vetted 50.x line. |
-| `Pillow` | `>=13.0.0,<14` | Current PyPI release line. **CVE-2026-137940 remains unresolved upstream**: the GitHub advisory lists no patched release as of 2026-12-25. |
+| `Pillow` | `>=13.0.0,<14` | Current PyPI release line. **CVE-2026-137940 remains unresolved upstream**: the GitHub advisory lists no patched version as of 2026-12-25. |
 | `pypdf` | `>=7.4.2,<8` | Includes the fix for CVE-2026-150312; the advisory's minimum fixed version is 7.2.0. |
 | `python-multipart` | `>=0.0.30,<1` | Security floor for multipart parsing and parameter-smuggling advisories. |
 | `urllib3` | `>=2.8.0,<3` | Security floor for the 2026 streaming/chunk parsing and proxy TLS advisories. |
 
-### orjson replacement
+### orjson / meteorjson migration
 
-The `orjson` dependency is introduced transitively by LiteLLM's proxy extra.
-Upstream `orjson` 3.13.0 is affected by multiple memory-safety and JSON
-deserialization vulnerabilities, and no patched upstream release is available.
+The vulnerable `orjson` distribution is introduced transitively by LiteLLM's
+proxy extra. The original `orjson` 3.13.0 release has multiple unpatched
+memory-safety and JSON parsing vulnerabilities. The project excludes the
+original distribution and installs Trail of Bits' `meteorjson[orjson]`
+compatibility shim instead.
 
-The project therefore installs `meteorjson[orjson]`, which provides the
-patched `meteorjson` implementation and an import-compatibility shim for
-third-party packages that still import `orjson`. The uv resolver excludes the
-original `orjson` distribution so it is not installed alongside the shim.
-CI verifies that `import orjson` resolves through the shim and that the
-vulnerable distribution itself is absent.
+The first published `meteorjson` version (3.13.0, Dec 9, 2026) was itself
+affected by three subsequently reported issues:
 
-This is a temporary migration measure, not a permanent dependency strategy.
-Trail of Bits commits to maintain `meteorjson` through **2027-05-31**. Review
-the dependency before that date and plan to migrate to a standard-library JSON
-implementation or another maintained library where API and performance needs
-permit.
+- GHSA-qqhf-38q8-r27p: transient dataclass namespace retention / memory leak.
+- GHSA-qrww-563p-hxwh: a timezone callback exception could segfault serialization.
+- GHSA-42ff-wvjr-wm4m: a crafted NumPy datetime dtype could segfault serialization.
+
+Those advisories list no patched PyPI release. However, the upstream repository
+merged source fixes on Dec 11 and Dec 16, 2026. This project pins the exact
+maintainer commit `db885fd17090558a88e497aa7cc4c8a5d404ca9a` (Dec 18, 2026),
+which contains those fixes, rather than depending on the still-affected PyPI
+wheel. The dependency workflow runs focused regression probes for all three
+cases. This remains a temporary dependency: Trail of Bits' stated maintenance
+window ends **2027-05-31**. Reassess and plan a durable migration before then.
+
+This is a source-commit pin, not a released fixed version. The pin must be
+reviewed when upstream publishes a tagged release containing these fixes.
+Do not replace it with `meteorjson==3.13.0` without verifying the advisory
+status and regression tests.
 
 ### Pillow residual risk
 
@@ -57,16 +66,20 @@ The `Dependency refresh and security audit` workflow:
 
 1. Upgrades and resolves the lockfile.
 2. Installs all project extras and dependency groups.
-3. Checks dependency consistency and the `meteorjson` import-compatibility
-   substitution.
+3. Checks dependency consistency, the `meteorjson` import shim, and the
+   targeted regression cases corresponding to meteorjson's published
+   advisories.
 4. Exports the complete resolved package set and runs `pip-audit`.
 5. Runs security regressions, prompt/agent smoke tests, and a source/wheel build.
 6. Commits the refreshed `uv.lock` when resolution, tests, and build succeed.
 
 The audit report is uploaded even when known upstream issues remain. The
 workflow then fails its final security gate if `pip-audit` reports any
-vulnerability. This allows the tested lockfile and audit evidence to be
-preserved without representing an unresolved finding as a clean audit.
+vulnerability. This preserves the tested lockfile and audit evidence without
+representing an unresolved finding as a clean audit. Note that advisory
+coverage in `pip-audit` is not a substitute for reviewing the relevant
+maintainer's GitHub Security Advisories; the initial meteorjson issues were
+not reported by the current `pip-audit` run.
 
 ## Scope
 
@@ -86,7 +99,9 @@ them outside an isolated lab.
 - LiteLLM proxy SSTI: https://github.com/advisories/GHSA-xqmj-j6mv-4862
 - Malicious LiteLLM releases: https://github.com/advisories/GHSA-92x9-889m-jgmw
 - orjson vulnerabilities and migration guidance: https://blog.trailofbits.com/2026/12/10/unpatched-critical-vulnerabilities-in-orjson/
-- meteorjson compatibility shim and maintenance window: https://github.com/trailofbits/meteorjson
+- meteorjson dataclass reference leak: https://github.com/trailofbits/meteorjson/security/advisories/GHSA-qqhf-38q8-r27p
+- meteorjson timezone callback crash: https://github.com/trailofbits/meteorjson/security/advisories/GHSA-qrww-563p-hxwh
+- meteorjson NumPy datetime crash: https://github.com/trailofbits/meteorjson/security/advisories/GHSA-42ff-wvjr-wm4m
 - aiohttp parser request smuggling: https://github.com/advisories/GHSA-pqxq-w44r-73xw
 - Pillow CVE-2026-137940: https://github.com/advisories/GHSA-rr9w-vmjp-9cg9
 - urllib3 chunk-size resource exhaustion: https://github.com/advisories/GHSA-vxq7-64xx-v4gw
