@@ -223,6 +223,10 @@ exclude = [
     "docs"    
 ]
 
+[tool.uv.sources]
+# Pin the upstream fix for CVE-2026-137940 until a fixed PyPI release is published.
+pillow = { git = "https://github.com/python-pillow/Pillow.git", rev = "f1d7ae17507a9131ee5f7599dd045a6ef4d40e08" }
+
 [tool.uv]
 # Transitive security floors: keep these patched even when an upstream package
 # has a broad or stale dependency range. The lockfile refresh workflow resolves

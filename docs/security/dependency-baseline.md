@@ -12,7 +12,7 @@ source revisions are recorded in `uv.lock`.
 | `meteorjson[orjson]` | Git commit `db885fd17090558a88e497aa7cc4c8a5d404ca9a` | Replaces transitive `orjson` imports using the Trail of Bits compatibility shim; the source revision includes fixes for the three advisories affecting the initial PyPI 3.13.0 release. |
 | `aiohttp` | `>=3.14.4,<4` | Security floor for the 2026 parser, timeout, multipart and resource-exhaustion advisories. |
 | `cryptography` | `>=50.0.2,<51` | Removes the old project ceiling at 43.x and aligns to the vetted 50.x line. |
-| `Pillow` | `>=13.0.0,<14` | Current PyPI release line. **CVE-2026-137940 remains unresolved upstream**: the GitHub advisory lists no patched version as of 2026-12-25. |
+| `Pillow` | Git commit `f1d7ae17507a9131ee5f7599dd045a6ef4d40e08` | Pins the upstream fix for CVE-2026-137940 while no fixed PyPI release is available. CI runs the advisory's INT32_MIN / -1 ImageMath regression. |
 | `pypdf` | `>=7.4.2,<8` | Includes the fix for CVE-2026-150312; the advisory's minimum fixed version is 7.2.0. |
 | `python-multipart` | `>=0.0.30,<1` | Security floor for multipart parsing and parameter-smuggling advisories. |
 | `urllib3` | `>=2.8.0,<3` | Security floor for the 2026 streaming/chunk parsing and proxy TLS advisories. |
@@ -45,14 +45,24 @@ reviewed when upstream publishes a tagged release containing these fixes.
 Do not replace it with `meteorjson==3.13.0` without verifying the advisory
 status and regression tests.
 
-### Pillow residual risk
+### Pillow source fix
 
-PyPI's latest Pillow release is 13.0.0. The current advisory for
-CVE-2026-137940 lists affected versions through 13.0.0 and no patched version.
-The issue requires a crafted mode-`I` image and an ImageMath integer division
-or modulo operation with a `-1` divisor. Do not execute these ImageMath
-operations on untrusted images. Keep the audit gate active and update Pillow
-as soon as the maintainers publish a fixed release.
+The current PyPI release line remains affected by CVE-2026-137940. The upstream
+Pillow repository has already committed a fix at
+`f1d7ae17507a9131ee5f7599dd045a6ef4d40e08` (commit message:
+"Avoid overflow in ImageMath I mode division and modulo by -1"). The fix
+handles the `INT32_MIN / -1` and `INT32_MIN % -1` cases, and upstream added
+a matching regression test. This branch pins that exact upstream commit via
+`tool.uv.sources` rather than waiting for a PyPI release.
+
+CI checks both division and modulo on mode-`I` images carrying `INT32_MIN`
+with a `-1` operand. This is a source commit pin, not a released Pillow
+version. Review and replace it with the first official fixed release when
+available. The Git-sourced Pillow package is excluded from the PyPI
+requirements audit because pip cannot install/hash VCS references in that
+audit path; the pinned commit and targeted regression test provide its
+separate security evidence. The Git pin must remain in `uv.lock` and not be
+replaced by Pillow 13.0.0 inadvertently.
 
 ## Removed dependency
 
@@ -71,17 +81,17 @@ The `Dependency refresh and security audit` workflow:
    advisories.
 4. Exports all resolved third-party PyPI dependencies and audits that pinned
    requirements set with `pip-audit`. The local CAI package and the two
-   Git-sourced `meteorjson` distributions are excluded from the PyPI scan;
-   the source pin is reviewed against upstream advisories and checked with
-   dedicated regression probes.
+   Git-sourced `meteorjson` and Pillow distributions are excluded from the
+   PyPI scan; their pinned sources are reviewed against upstream fixes and
+   checked with dedicated regression probes.
 5. Runs security regressions, prompt/agent smoke tests, and a source/wheel build.
 6. Commits the refreshed `uv.lock` when resolution, tests, and build succeed.
 
 The `pip-audit` tool is part of the development dependency group. The audit
 requirements file is generated from the exact lockfile, retaining selected
 extras and development groups, and excluding only the local project and
-Git-sourced `meteorjson` shim packages that pip cannot install with hash
-verification. The audit report is uploaded even when known upstream issues remain. The
+Git-sourced `meteorjson` and Pillow packages that pip cannot install with
+hash verification. The audit report is uploaded even when known upstream issues remain. The
 workflow then fails its final security gate if `pip-audit` reports any
 vulnerability. This preserves the tested lockfile and audit evidence without
 representing an unresolved finding as a clean audit. Note that advisory
@@ -111,7 +121,8 @@ them outside an isolated lab.
 - meteorjson timezone callback crash: https://github.com/trailofbits/meteorjson/security/advisories/GHSA-qrww-563p-hxwh
 - meteorjson NumPy datetime crash: https://github.com/trailofbits/meteorjson/security/advisories/GHSA-42ff-wvjr-wm4m
 - aiohttp parser request smuggling: https://github.com/advisories/GHSA-pqxq-w44r-73xw
-- Pillow CVE-2026-137940: https://github.com/advisories/GHSA-rr9w-vmjp-9cg9
+- Pillow CVE-2026-137940 advisory: https://github.com/advisories/GHSA-rr9w-vmjp-9cg9
+- Pillow upstream fix commit: https://github.com/python-pillow/Pillow/commit/f1d7ae17507a9131ee5f7599dd045a6ef4d40e08
 - urllib3 chunk-size resource exhaustion: https://github.com/advisories/GHSA-vxq7-64xx-v4gw
 - python-multipart parameter smuggling: https://github.com/advisories/GHSA-6jv3-5f52-599m
 - pypdf CVE-2026-150312: https://github.com/advisories/GHSA-vxwm-8m4v-3m2w
