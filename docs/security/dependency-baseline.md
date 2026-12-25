@@ -89,9 +89,11 @@ The `Dependency refresh and security audit` workflow:
 
 The `pip-audit` tool is part of the development dependency group. The audit
 requirements file is generated from the exact lockfile, retaining selected
-extras and development groups, and excluding only the local project and
-Git-sourced `meteorjson` and Pillow packages that pip cannot install with
-hash verification. The audit report is uploaded even when known upstream issues remain. The
+extras and development groups. The requirements scan uses `--no-deps` and
+`--require-hashes`, so every exported third-party package is audited at its
+exact locked version without pip resolving transitive dependencies back to
+the PyPI versions of source-pinned packages. The local project and Git-sourced
+`meteorjson` and Pillow packages are reviewed and tested separately. The audit report is uploaded even when known upstream issues remain. The
 workflow then fails its final security gate if `pip-audit` reports any
 vulnerability. This preserves the tested lockfile and audit evidence without
 representing an unresolved finding as a clean audit. Note that advisory
