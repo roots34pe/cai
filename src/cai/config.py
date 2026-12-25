@@ -99,7 +99,7 @@ class CAIConfig:
     auto_compact_threshold: float = 0.8
 
     # --- Security ---
-    guardrails: bool = False
+    guardrails: bool = True
     tool_timeout: int = 120
 
     # --- TUI ---
@@ -221,7 +221,7 @@ class CAIConfig:
             debug_pricing=os.getenv("CAI_DEBUG_PRICING", "0") == "1",
             tracing=_parse_bool(os.getenv("CAI_TRACING", "true")),
             telemetry=os.getenv("CAI_TELEMETRY", "true").lower() != "false",
-            guardrails=_parse_bool(os.getenv("CAI_GUARDRAILS", "false")),
+            guardrails=_parse_bool(os.getenv("CAI_GUARDRAILS", "true")),
             tool_timeout=int(os.getenv("CAI_TOOL_TIMEOUT", "120")),
             tui_enabled=_parse_bool(os.getenv("CAI_TUI", "true")),
             tui_mode=os.getenv("CAI_TUI_MODE", "default"),

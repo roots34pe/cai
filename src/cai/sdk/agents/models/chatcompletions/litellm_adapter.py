@@ -68,7 +68,6 @@ async def fetch_response_litellm_openai(
     """
     try:
         if stream:
-            ret = await litellm.acompletion(**kwargs)
             stream_obj = await litellm.acompletion(**kwargs)
             return _build_response_obj(model_name, model_settings, tool_choice, parallel_tool_calls), stream_obj
         else:
@@ -77,9 +76,11 @@ async def fetch_response_litellm_openai(
         error_msg = str(e)
         if (
             "string too long" in error_msg
-            or "Invalid 'messages" in error_msg
-            and "tool_call_id" in error_msg
-            and "maximum length" in error_msg
+            or (
+                "Invalid 'messages" in error_msg
+                and "tool_call_id" in error_msg
+                and "maximum length" in error_msg
+            )
         ):
             # Truncate all tool_call ids to 40 characters and retry once
             messages = kwargs.get("messages", [])
@@ -102,7 +103,6 @@ async def fetch_response_litellm_openai(
             kwargs["messages"] = messages
 
             if stream:
-                ret = await litellm.acompletion(**kwargs)
                 stream_obj = await litellm.acompletion(**kwargs)
                 return _build_response_obj(model_name, model_settings, tool_choice, parallel_tool_calls), stream_obj
             else:

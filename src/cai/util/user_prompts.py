@@ -54,6 +54,7 @@ import getpass
 import os
 import re
 import signal
+import shlex
 import subprocess
 from typing import Any, Callable, Iterator, Tuple
 
@@ -1288,7 +1289,7 @@ _SENSITIVE_PATTERNS: list[tuple[str, str, str]] = [
     (r"\bdoas\b", "Command uses doas privilege escalation", "sudo"),
 
     # destructive
-    (r"rm\s+(-[^\s]*)*(r|f){2,}.*\s+/", "Recursive/forced removal from root filesystem", "destructive"),
+    (r"\brm\s+(?=[^\n]*(?:-r|--recursive))", "Recursive file removal", "destructive"),
     (r"\bmkfs\.", "Command formats a filesystem", "destructive"),
     (r"\bdd\b.*\bof=/dev/", "Direct write to block device (dd)", "destructive"),
     (r"\bwipefs\b", "Command wipes filesystem signatures", "destructive"),
@@ -1492,7 +1493,7 @@ _RECON_TOOL_NAMES: set[str] = {
     "sqlmap", "hydra", "msfconsole", "msfvenom", "metasploit",
 }
 _DESTRUCTIVE_TOOL_NAMES: set[str] = {
-    "mkfs", "wipefs", "fdisk", "parted", "shred",
+    "rm", "mkfs", "wipefs", "fdisk", "parted", "shred",
 }
 _BINARY_CHECK_CATEGORIES: dict[str, set[str]] = {
     "recon_tool": _RECON_TOOL_NAMES,
@@ -1557,6 +1558,105 @@ def avoid_sudo_command_blocked(command: str) -> tuple[bool, str]:
     if re.search(r"(?:^|[;&|]\s*)\bsu\b(?:\s+|$)", command, re.IGNORECASE):
         return (True, "Command uses su; CAI_AVOID_SUDO is enabled.")
     return (False, "")
+
+
+
+def is_catastrophic_rm(command: str) -> bool:
+    """Detect common forced-recursive rm targets that can wipe broad data trees.
+
+    This narrow preflight is independent of YOLO, TUI, and interactive prompts.
+    It is not a complete shell parser or a substitute for process isolation.
+    """
+    if not isinstance(command, str) or not command.strip():
+        return False
+
+    def split_segments(text: str) -> list[list[str]]:
+        lexer = shlex.shlex(text, posix=True, punctuation_chars=";&|")
+        lexer.whitespace_split = True
+        lexer.commenters = ""
+        segments: list[list[str]] = []
+        current: list[str] = []
+        for token in lexer:
+            if token and all(char in ";&|" for char in token):
+                if current:
+                    segments.append(current)
+                    current = []
+            else:
+                current.append(token)
+        if current:
+            segments.append(current)
+        return segments
+
+    def dangerous_target(target: str) -> bool:
+        raw = target.strip()
+        lowered = raw.lower()
+        home_token = "$" + "{home}"
+        pwd_token = "$" + "{pwd}"
+        if lowered in {
+            ".", "./", "..", "../", "*", "./*", "../*",
+            "~", "~/", "~/*", "$home", home_token, "$home/*",
+            home_token + "/*", "$pwd", pwd_token, "$pwd/*", pwd_token + "/*",
+            "/", "/*", "/home", "/home/*", "/root", "/root/*",
+            "/users", "/users/*",
+        }:
+            return True
+        if re.match(r"^(?:\\$HOME|\\$\\{HOME\\}|\\$PWD|\\$\\{PWD\\})(?:/|$)", raw, re.IGNORECASE):
+            return True
+        if raw.startswith("~"):
+            return True
+        normalized = os.path.normpath(raw)
+        if normalized in {".", ".."} or normalized.startswith(".." + os.sep):
+            return True
+        if any(char in raw for char in "*?["):
+            prefix = raw.split("*", 1)[0].split("?", 1)[0].split("[", 1)[0]
+            prefix = os.path.normpath(prefix or ".")
+            if prefix in {".", "..", "/", "/home", "/root", "/Users"}:
+                return True
+            home = os.path.normpath(os.path.expanduser("~"))
+            if prefix == home or prefix.startswith(home + os.sep):
+                return True
+        home = os.path.normpath(os.path.expanduser("~"))
+        return normalized == home or normalized.startswith(home + os.sep)
+
+    try:
+        segments = split_segments(command)
+    except ValueError:
+        return bool(re.search(
+            r"\\brm\\b(?=[^\\n]*(?:-rf|-fr|--recursive)[^\\n]*(?:\\$HOME|~|\\.\\.?/|/))",
+            command,
+            re.IGNORECASE,
+        ))
+
+    for segment in segments:
+        if "rm" not in _extract_all_binaries(shlex.join(segment)):
+            continue
+        rm_index = next(
+            (index for index, token in enumerate(segment) if os.path.basename(token) == "rm"),
+            None,
+        )
+        if rm_index is None:
+            continue
+        recursive = False
+        force = False
+        targets: list[str] = []
+        parse_options = True
+        for token in segment[rm_index + 1:]:
+            if parse_options and token == "--":
+                parse_options = False
+                continue
+            if parse_options and token.startswith("-") and token != "-":
+                option = token.lower()
+                recursive = recursive or option == "--recursive" or (
+                    not option.startswith("--") and "r" in option[1:]
+                )
+                force = force or option == "--force" or (
+                    not option.startswith("--") and "f" in option[1:]
+                )
+            else:
+                targets.append(token)
+        if recursive and force and any(dangerous_target(target) for target in targets):
+            return True
+    return False
 
 
 def _is_guard_enabled() -> bool:

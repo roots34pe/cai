@@ -43,6 +43,11 @@ MAX_OUTPUT_CHARS = 50000
 MAX_OUTPUT_CHARS_MINIFIED = 10000
 
 
+def _security_guardrails_enabled() -> bool:
+    """Guardrails are enabled by default; opt out explicitly for compatibility."""
+    return os.getenv("CAI_GUARDRAILS", "true").strip().lower() not in {"0", "false", "no", "off"}
+
+
 def _is_minified_content(data: str) -> bool:
     """
     Detect if content appears to be minified JS/CSS or similar dense code.
@@ -478,7 +483,7 @@ async def generic_linux_command(
         return "Error: No command provided"
 
     # CRITICAL: Check for Unicode homograph bypass attempts
-    guardrails_enabled = os.getenv("CAI_GUARDRAILS", "false").lower() != "false"
+    guardrails_enabled = _security_guardrails_enabled()
     if guardrails_enabled:
         has_homographs, normalized_command = detect_unicode_homographs(command)
         if has_homographs:
@@ -562,7 +567,7 @@ async def generic_linux_command(
     # Sanitize command if it contains suspicious patterns that might be from external input
     # This is an additional layer of defense beyond the guardrails
     # Respect CAI_GUARDRAILS environment variable
-    guardrails_enabled = os.getenv("CAI_GUARDRAILS", "false").lower() != "false"
+    guardrails_enabled = _security_guardrails_enabled()
     
     if guardrails_enabled:
         # Check for file write operations that create Python/shell scripts with dangerous content
@@ -674,8 +679,16 @@ async def generic_linux_command(
     from cai.util.user_prompts import (
         avoid_sudo_command_blocked,
         detect_sensitive_command,
+        is_catastrophic_rm,
         prompt_user_for_sensitive_command,
     )
+
+    if is_catastrophic_rm(command):
+        return (
+            "Error: Blocked catastrophic recursive deletion. The target resolves to the "
+            "current directory, a parent/home directory, the filesystem root, or a broad "
+            "wildcard. Use a narrowly scoped path after reviewing it manually."
+        )
 
     blocked, avoid_msg = avoid_sudo_command_blocked(command)
     if blocked:
@@ -827,7 +840,7 @@ async def generic_linux_command(
                     result = apply_packet_capture_notice(command, result)
 
     # Enhanced sanitization for curl/wget responses - respect CAI_GUARDRAILS setting
-    guardrails_enabled = os.getenv("CAI_GUARDRAILS", "false").lower() != "false"
+    guardrails_enabled = _security_guardrails_enabled()
     
     if guardrails_enabled and isinstance(result, str):
         # Special handling for curl/wget commands - their output is external content
