@@ -47,7 +47,7 @@ jobs:
       - name: Install all extras and dependency groups
         run: uv sync --locked --all-extras --all-groups
       - name: Check installed dependency consistency
-        run: uv run python -m pip check
+        run: uv pip check --python .venv/bin/python
       - name: Audit all installed Python packages
         run: |
           uv run --with pip-audit pip-audit --strict --format json --output pip-audit.json
