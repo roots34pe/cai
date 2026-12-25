@@ -1600,7 +1600,7 @@ def is_catastrophic_rm(command: str) -> bool:
             "/users", "/users/*",
         }:
             return True
-        if re.match(r"^(?:\\$HOME|\\$\\{HOME\\}|\\$PWD|\\$\\{PWD\\})(?:/|$)", raw, re.IGNORECASE):
+        if re.match(r"^(?:\$HOME|\$\{HOME\}|\$PWD|\$\{PWD\})(?:/|$)", raw, re.IGNORECASE):
             return True
         if raw.startswith("~"):
             return True
@@ -1622,7 +1622,7 @@ def is_catastrophic_rm(command: str) -> bool:
         segments = split_segments(command)
     except ValueError:
         return bool(re.search(
-            r"\\brm\\b(?=[^\\n]*(?:-rf|-fr|--recursive)[^\\n]*(?:\\$HOME|~|\\.\\.?/|/))",
+            r"\brm\b(?=[^\n]*(?:-rf|-fr|--recursive)[^\n]*(?:\$HOME|~|\.\.?/|/))",
             command,
             re.IGNORECASE,
         ))
