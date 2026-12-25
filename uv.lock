@@ -14,7 +14,7 @@ resolution-markers = [
 constraints = [
     { name = "aiohttp", specifier = ">=3.14.4,<4" },
     { name = "cryptography", specifier = ">=50.0.2,<51" },
-    { name = "pillow", git = "https://github.com/python-pillow/Pillow.git?rev=f1d7ae17507a9131ee5f7599dd045a6ef4d40e08" },
+    { name = "pillow", git = "https://github.com/python-pillow/Pillow.git?rev=40b3f6af4269472d6b18b181d7c5d6b9848951ed" },
     { name = "pypdf", specifier = ">=7.4.2,<8" },
     { name = "python-multipart", specifier = ">=0.0.30,<1" },
     { name = "urllib3", specifier = ">=2.8.0,<3" },
@@ -4329,7 +4329,7 @@ wheels = [
 [[package]]
 name = "pillow"
 version = "13.1.0.dev0"
-source = { git = "https://github.com/python-pillow/Pillow.git?rev=f1d7ae17507a9131ee5f7599dd045a6ef4d40e08#f1d7ae17507a9131ee5f7599dd045a6ef4d40e08" }
+source = { git = "https://github.com/python-pillow/Pillow.git?rev=40b3f6af4269472d6b18b181d7c5d6b9848951ed#40b3f6af4269472d6b18b181d7c5d6b9848951ed" }
 
 [[package]]
 name = "pip"
