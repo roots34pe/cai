@@ -1,0 +1,97 @@
+name: Dependency refresh and security audit
+
+on:
+  push:
+    branches:
+      - security-baseline-audit
+    paths:
+      - "pyproject.toml"
+      - "uv.lock"
+      - ".devcontainer/requirements.txt"
+      - ".devcontainer/Dockerfile"
+      - ".github/workflows/dependency-refresh.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: dependency-refresh-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  refresh-audit-test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      OPENAI_API_KEY: fake-for-tests
+      CAI_TUI: "false"
+      CAI_TUI_MODE: "false"
+      CAI_GUARDRAILS: "true"
+      CAI_SENSITIVE_GUARD: "true"
+    steps:
+      - name: Check out branch
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.ref_name }}
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Set up uv
+        uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+      - name: Upgrade all locked dependencies
+        run: uv lock --upgrade
+      - name: Install all extras and dependency groups
+        run: uv sync --locked --all-extras --all-groups
+      - name: Check installed dependency consistency
+        run: uv run python -m pip check
+      - name: Audit all installed Python packages
+        run: |
+          uv run --with pip-audit pip-audit --strict --format json --output pip-audit.json
+      - name: Run security and reliability regressions
+        run: |
+          uv run pytest -q \
+            tests/tools/test_filesystem_tool_safety.py \
+            tests/tools/test_catastrophic_rm_guard.py \
+            tests/tools/test_nmap_scope.py \
+            tests/agents/test_security_guardrails_default.py \
+            tests/core/test_litellm_adapter.py \
+            tests/util/test_terminal_sanitize_message_list.py \
+            tests/tools/test_generic_linux_command_guardrails.py \
+            tests/tools/test_sensitive_guard_false_positives.py
+      - name: Run prompt and agent smoke tests
+        run: |
+          uv run pytest -q --timeout=300 \
+            tests/util/test_cyber_prompt_layering.py \
+            tests/prompts/test_prompt_bundles_load.py
+          uv run pytest -q --timeout=600 tests/agents/test_selection_agent_smoke.py
+      - name: Build source and wheel distributions
+        run: uv build
+      - name: Show dependency audit report
+        if: always()
+        run: |
+          if [ -f pip-audit.json ]; then
+            python -m json.tool pip-audit.json
+          else
+            echo "pip-audit did not produce a report"
+          fi
+      - name: Upload audit report
+        if: always() && hashFiles('pip-audit.json') != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: pip-audit-report
+          path: pip-audit.json
+      - name: Commit refreshed lockfile
+        run: |
+          if git diff --quiet -- uv.lock; then
+            echo "uv.lock is already current; no dependency commit is needed."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add uv.lock
+          git commit -m "chore(deps): refresh and audit locked dependencies"
+          git push origin "HEAD:${GITHUB_REF_NAME}"
