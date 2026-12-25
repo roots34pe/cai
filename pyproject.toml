@@ -224,8 +224,7 @@ exclude = [
 ]
 
 [tool.uv.sources]
-# Pin the upstream fix for CVE-2026-137940 until a fixed PyPI release is published.
-# Pin the latest upstream snapshot; it retains the CVE-2026-137940 ImageMath overflow fix.
+# Pin upstream main after the CVE-2026-137940 ImageMath overflow fix.
 pillow = { git = "https://github.com/python-pillow/Pillow.git", rev = "40b3f6af4269472d6b18b181d7c5d6b9848951ed" }
 
 [tool.uv]

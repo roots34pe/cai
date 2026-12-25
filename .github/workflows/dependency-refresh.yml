@@ -9,6 +9,7 @@ on:
       - "uv.lock"
       - ".devcontainer/requirements.txt"
       - ".devcontainer/Dockerfile"
+      - "deploy/kali/Dockerfile"
       - ".github/workflows/dependency-refresh.yml"
   workflow_dispatch:
 
