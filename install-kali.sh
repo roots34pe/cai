@@ -9,7 +9,8 @@ SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 cd "$SCRIPT_DIR"
 
 log()  { printf '\n[CAI installer] %s\n' "$*"; }
-die() { printf '\n[CAI installer] ERROR: %s\n' "$*" >&2; exit 1; }
+warn() { printf '\n[CAI installer] WARNING: %s\n' "$*" >&2; }
+die()  { printf '\n[CAI installer] ERROR: %s\n' "$*" >&2; exit 1; }
 
 trap 'rc=$?; printf "\n[CAI installer] Failed at line %s (exit %s).\n" "$LINENO" "$rc" >&2; exit "$rc"' ERR
 
@@ -68,10 +69,16 @@ if [[ ! -f .env ]]; then
     printf '\n'
     log "Creating an open-source-mode .env file."
     printf '%s\n' "The default provider is OpenAI-compatible. You can change provider settings in .env later."
-    read -r -p "Model name [gpt-4o-mini]: " MODEL_NAME
-    MODEL_NAME="${MODEL_NAME:-gpt-4o-mini}"
-    read -r -s -p "OpenAI API key (press Enter to configure later): " OPENAI_KEY
-    printf '\n'
+    if [[ -t 0 ]]; then
+        read -r -p "Model name [gpt-4o-mini]: " MODEL_NAME
+        MODEL_NAME="${MODEL_NAME:-gpt-4o-mini}"
+        read -r -s -p "OpenAI API key (press Enter to configure later): " OPENAI_KEY
+        printf '\n'
+    else
+        MODEL_NAME="gpt-4o-mini"
+        OPENAI_KEY=""
+        warn "No interactive terminal. Created .env with a blank API key; edit it before using CAI."
+    fi
 
     CAI_MODEL_VALUE="$MODEL_NAME" OPENAI_API_KEY_VALUE="$OPENAI_KEY" python3 - <<'PY'
 import os
