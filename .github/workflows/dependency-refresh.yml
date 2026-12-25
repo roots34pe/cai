@@ -187,7 +187,7 @@ jobs:
           for line in lines:
               if line and not line[0].isspace() and not line.startswith("#"):
                   match = re.match(
-                      r"^([A-Za-z0-9_.-]+)(?:\\[[^]]+\\])?\\s*(?:===|==|~=|!=|<=|>=|<|>|@|;)",
+                      r"^([A-Za-z0-9_.-]+)(?:\[[^]]+\])?\s*(?:===|==|~=|!=|<=|>=|<|>|@|;)",
                       line,
                   )
                   package = match.group(1).lower().replace("_", "-").replace(".", "-") if match else None
@@ -203,7 +203,7 @@ jobs:
                   skipping = False
               kept.append(line)
 
-          path.write_text("\\n".join(kept) + "\\n", encoding="utf-8")
+          path.write_text("\n".join(kept) + "\n", encoding="utf-8")
           if "pillow" not in removed:
               raise SystemExit("Expected transitive Pillow requirement was not found in audit export")
           print(f"Excluded source-pinned packages from PyPI audit: {', '.join(sorted(removed))}")
