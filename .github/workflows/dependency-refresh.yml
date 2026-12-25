@@ -147,7 +147,8 @@ jobs:
         id: audit
         continue-on-error: true
         run: |
-          uv run --with pip-audit pip-audit --strict --format json --output pip-audit.json
+          # Audit the already-synced uv environment; do not reinstall the Git-sourced meteorjson package.
+          uv run --with pip-audit pip-audit --local --strict --format json --output pip-audit.json
       - name: Run security and reliability regressions
         run: |
           uv run pytest -q \
